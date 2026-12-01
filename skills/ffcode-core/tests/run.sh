@@ -313,4 +313,5 @@ out=$(echo '{"prompt":"again","cwd":"'$SY'","session_id":"s1"}' | $FF hook promp
 $FF orient --root "$SY" --no-map | grep -q "^# root" || fail sync-orient
 $FF sync --root "$SY" --json | grep -q '"needs"' || fail sync-json
 rm -rf "$FL" "$SY" "$FH"; export HOME="$OLDHOME"
+bash "$HERE/native.sh" >/dev/null || fail native
 echo "all ok"

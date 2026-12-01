@@ -1,0 +1,9 @@
+# Embedded (Arduino, ESP32, PlatformIO) - on top of c-cpp.md
+- Structure: the sketch / `main` only wires objects and calls `setup()`/`loop()`; one module per subsystem; logic free of hardware calls (parsers, state machines, math) is separable and tested on the host.
+- One definition per pin, address and baud rate, shared with library config headers, never repeated. Peripheral init order matters (a library `begin()` can take a pin back): say it in a comment at the call.
+- Time: no `delay()` in the main loop or in tasks that must stay responsive; compare elapsed time as `now - start >= period` with unsigned types (survives rollover). Every wait on hardware or network has a timeout.
+- Interrupts and tasks: ISRs short, no blocking, no allocation, no logging; on ESP32 mark them `IRAM_ATTR`. `volatile` is not synchronisation: pass data with queues, atomics or critical sections, and use the `FromISR` calls. Shared state between FreeRTOS tasks or cores has one owner or a mutex; size task stacks deliberately.
+- Memory (after JPL's "Power of Ten"): bounded loops; no allocation after start-up in long-running paths, `String` concatenation included (heap fragmentation): fixed buffers and `snprintf`; large objects not on the stack; check every return value.
+- Failures: a missing sensor or card degrades and is reported, it does not hang; watchdog fed only by real progress; persisted data survives power loss (flush, partial files tolerated); OTA keeps a way back.
+- Build: `arduino-cli compile --warnings all`, `pio run` + `pio check`, or `idf.py build`; pin core and library versions (`sketch.yaml` profiles, `platformio.ini`, component manifest). ESP-IDF: recoverable errors return `esp_err_t`, assertions only for programmer errors.
+- A successful build is not a hardware test: say what was not verified on the board.

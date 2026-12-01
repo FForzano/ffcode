@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 from pathlib import Path
 
-from common import DIRNAME, DEFAULT_LIMITS, SCHEMA, find_root, git
+import native
+from common import DIRNAME, DEFAULT_LIMITS, SCHEMA, find_root, tracked_files
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 
@@ -45,7 +47,25 @@ def detect(root: Path) -> tuple[list[str], dict[str, str]]:
     if list(root.glob("*.m")) or list(root.glob("*/*.m")): langs.append("matlab")
     if list(root.glob("*.html")) or list(root.glob("*/*.html")): langs.append("html")
     if list(root.glob("*.css")) or list(root.glob("*/*.css")): langs.append("css")
-    return langs, cmds
+    files = [str(f) for f in tracked_files(root)]
+    if not (root / "package.json").is_file(): _nested_packages(root, files, langs, cmds)
+    more_langs, more = native.detect(root, files)
+    for k, v in more.items(): cmds[k] = f"{cmds[k]} && {v}" if k in cmds and not k.endswith("_note") else v
+    return langs + [x for x in more_langs if x not in langs], cmds
+
+
+def _nested_packages(root: Path, files: list, langs: list, cmds: dict):
+    """package.json below the root (a client beside a firmware or a backend): its scripts, run with npm --prefix."""
+    found = sorted(f for f in files if re.fullmatch(r"(?:[^/]+/){1,3}package\.json", f) and "node_modules" not in f)
+    for f in found:
+        d = str(Path(f).parent)
+        lang = "typescript" if (root / d / "tsconfig.json").is_file() else "javascript"
+        if lang not in langs: langs.append(lang)
+        scripts = json.loads((root / f).read_text() or "{}").get("scripts", {})
+        for k in ("lint", "test", "build", "typecheck"):
+            if k not in scripts: continue
+            one = f"npm --prefix {shlex.quote(d)} run {k}"
+            cmds[k] = f"{cmds[k]} && {one}" if k in cmds else one
 
 
 def render_config(name: str, langs: list[str], cmds: dict[str, str], ui: bool = False) -> str:
@@ -85,6 +105,7 @@ def main():
         ".gitignore": "# generated or personal, not shared\nmap.md\nworkspace-map.md\ncache/\nrepos/\nstate.md\nflows/\n",
     }
     print(f"root: {root}\nlanguages: {langs or '-'}\ncommands: {cmds or '-'}")
+    for n in native.hints(root, [str(f) for f in tracked_files(root)]): print(f"note: {n}")
     for n, body in files.items():
         p = d / n
         if p.exists(): print(f"keep   {p.relative_to(root)}"); continue

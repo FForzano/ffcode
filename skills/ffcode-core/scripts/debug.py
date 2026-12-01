@@ -15,7 +15,7 @@ ERR = re.compile(r"(error|exception|traceback|fatal|failed|assert|panic|undefine
 def cmd_log(a, root):
     text = sys.stdin.read() if a.file in (None, "-") else open(a.file, errors="replace").read()
     lines = text.splitlines()
-    rx = re.compile(r"(?:File \"|at |in |#\d+ )?(?P<p>(?:/|\.\.?/)?[\w./-]+\.(?:py|php|ts|tsx|js|jsx|m|sh)):?(?P<l>\d+)?")
+    rx = re.compile(r"(?:File \"|at |in |#\d+ )?(?P<p>(?:/|\.\.?/)?[\w./-]+\.(?:py|php|tsx|ts|jsx|js|cpp|cxx|cc|c|hpp|hxx|hh|h|ino|m|sh)(?!\w)):?(?P<l>\d+)?")
     frames = []
     for l in lines:
         m = rx.search(l)

@@ -2,7 +2,8 @@
   lint.py [--root DIR] [--changed|--staged] [--base REF] [--rules a,b] [--list]
 IDs: LEN long line, FUNC long function, FILE long file, PARAM many params, DEBUG debug leftover,
 CODE commented-out code, TODO todo without owner/issue, CATCH empty catch/except, SECRET secret-like string,
-CONFLICT merge marker, DUP duplicated block. Exit 1 if any finding."""
+CONFLICT merge marker, DUP duplicated block; C/C++ only: GUARD header without include guard, USINGNS using namespace
+in a header, UNSAFE unbounded C string function. Exit 1 if any finding."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import arch
+import cfamily
 import policy
 from common import changed_lines, find_root, is_text, lang_of, load_config, tracked_files
 
@@ -23,6 +25,8 @@ RULES = {
     "DEBUG": "debug leftover (print/console.log/var_dump/dd/debugger)", "CODE": "commented-out code",
     "TODO": "TODO/FIXME without owner or issue: use TODO(name) or TODO(#12)", "CATCH": "empty catch/except swallowing errors",
     "SECRET": "secret-like literal", "CONFLICT": "merge conflict marker", "DUP": "block duplicated elsewhere",
+    "GUARD": "C/C++ header without include guard or #pragma once", "USINGNS": "using namespace in a C++ header",
+    "UNSAFE": "C string function that cannot bound its destination",
     "ARCHNAME": "file name does not match its layer in architecture.toml", "ARCHDEP": "import of a layer the architecture does not allow",
 }
 DEBUG = {
@@ -31,12 +35,15 @@ DEBUG = {
     "matlab": r"^\s*(keyboard|dbstop)\b", "shell": r"^\s*set -x\b",
 }
 CODELIKE = re.compile(r"^\s*(//|#|%)\s*(if\b.*[:{]\s*$|for\b.*[:{]\s*$|return\b.*;?$|\w+\s*=\s*.+[;)]$|\w+\(.*\);?$|import\s|from\s+\w+\s+import|\}\s*$)")
+# C and C++ statements end in ; or a brace: prose that merely ends in "delay()" is not commented-out code
+C_CODELIKE = re.compile(r"^\s*//\s*(?:(?:if|for|while|switch)\b.*[)\{]\s*$|return\b.*;$|\S.*(?:\)|\w|\])\s*=\s*.+;$|[\w.:>-]+\(.*\);$|#include\s|\}\s*(?:else\b.*\{)?$)")
 TODO = re.compile(r"\b(TODO|FIXME|XXX)\b(?!\s*\(\s*[\w#-]+\s*\))")
 SECRET = re.compile(r"""(?i)(api[_-]?key|secret|passw(or)?d|token|private[_-]?key)\s*[:=]\s*['"][^'"\s]{12,}['"]|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk_(live|test)_[0-9a-zA-Z]{16,}""")
 CATCH = {"python": re.compile(r"except[^:]*:\s*(pass|\.\.\.)?\s*$"), "php": re.compile(r"catch\s*\([^)]*\)\s*\{\s*\}"),
-         "typescript": re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}"), "javascript": re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")}
-CODE_LANGS = {"python", "php", "typescript", "javascript", "matlab", "shell", "terraform"}
-CODE_COMMENTS = {"python", "php", "typescript", "javascript"}
+         "typescript": re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}"), "javascript": re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}"),
+         "cpp": re.compile(r"catch\s*\([^)]*\)\s*\{\s*\}")}
+CODE_LANGS = {"python", "php", "typescript", "javascript", "matlab", "shell", "terraform", *cfamily.LANGS}
+CODE_COMMENTS = {"python", "php", "typescript", "javascript", *cfamily.LANGS}
 SKIP_SECRET_PATHS = re.compile(r"(test|spec|fixture|example|\.lock|lock\.json|\.md$)", re.I)
 
 
@@ -87,13 +94,14 @@ def check_file(root, f, lim, active):
         if len(l) > lim["max_line_length"] and lang in CODE_LANGS and "http" not in l: res.append((i, "LEN", f"{len(l)} chars"))
         if dbg and dbg.search(l) and "scripts/" not in str(f) and "cli" not in f.name and "test" not in str(f).lower():
             res.append((i, "DEBUG", l.strip()[:60]))
-        if lang in CODE_COMMENTS and CODELIKE.match(l) and not l.lstrip().startswith(("#!", "# type:", "# noqa", "// @")): res.append((i, "CODE", l.strip()[:60]))
+        if lang in CODE_COMMENTS and (C_CODELIKE if lang in cfamily.LANGS else CODELIKE).match(l) and not l.lstrip().startswith(("#!", "# type:", "# noqa", "// @")): res.append((i, "CODE", l.strip()[:60]))
         if TODO.search(l) and lang in CODE_LANGS: res.append((i, "TODO", l.strip()[:60]))
         if ctch and lang != "python" and ctch.search(l): res.append((i, "CATCH", "empty catch"))
         if SECRET.search(l) and not SKIP_SECRET_PATHS.search(str(f)): res.append((i, "SECRET", "secret-like literal"))
         if re.match(r"^(<<<<<<<|>>>>>>>) ", l) or l == "=======": res.append((i, "CONFLICT", l[:20]))
     if lang == "python": res += py_findings(f, text, lim)
     elif lang in ("php", "typescript", "javascript"): res += brace_funcs(lines, lang, lim)
+    elif lang in cfamily.LANGS: res += cfamily.findings(f, text, lim)
     res += arch.check(root, f, lang) if arch.load(root) else []
     return [(f, i, r, m) for i, r, m in res if r in active]
 

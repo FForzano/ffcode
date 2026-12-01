@@ -17,6 +17,8 @@ from report import TEST
 IMPORTS = [re.compile(r"^\s*from\s+([\w.]+)\s+import\s+([\w, ]+)", re.M), re.compile(r"^\s*import\s+([\w.]+)", re.M),
            re.compile(r"""(?:from|require\(|import\()\s*['"]([^'"]+)['"]"""), re.compile(r"^\s*use\s+[\w\\]+\\(\w+)", re.M)]
 
+C_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]', re.M)
+
 
 def stem(p: str) -> str:
     return re.sub(r"^test_|_test$|\.(test|spec)$|Test$", "", Path(p).stem)
@@ -29,11 +31,12 @@ def import_stems(text: str) -> set[str]:
             for g in m.groups():
                 for part in re.split(r"[,\s]+", g or ""):
                     if part: out.add(re.split(r"[./\\]", part.rstrip("./\\"))[-1])
-    return {s for s in out if len(s) >= 3}
+    out |= {Path(h).stem for h in C_INCLUDE.findall(text)}
+    return {s for s in out if len(s) >= 2}
 
 
 def build_tests_map(root: Path, files) -> dict:
-    code = [f for f in files if lang_of(f) in ("python", "php", "typescript", "javascript", "matlab", "shell")]
+    code = [f for f in files if lang_of(f) in ("python", "php", "typescript", "javascript", "matlab", "shell", "c", "cpp")]
     tests = [str(f) for f in code if TEST.search(str(f))]
     by_stem = defaultdict(list)
     for f in code:
@@ -79,7 +82,7 @@ def covering_tests(root: Path, files):
         f = str(Path(f))
         if TEST.search(f): found.add(f)
         elif f in tm: found.update(tm[f])
-        elif lang_of(Path(f)) in ("python", "php", "typescript", "javascript", "matlab"): missing.append(f)
+        elif lang_of(Path(f)) in ("python", "php", "typescript", "javascript", "matlab", "c", "cpp"): missing.append(f)
     return found, missing
 
 

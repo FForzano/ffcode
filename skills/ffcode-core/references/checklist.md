@@ -14,6 +14,7 @@ Rules of the code style, deduced from real projects (web backends and frontends,
 - S5 [judge] **No speculative abstraction.** ABCs/interfaces only at real plugin seams; otherwise a function or a plain data type. No half-finished work, no flags for hypothetical futures.
 - S6 [auto] Size: functions ≤ `max_function_lines`, files ≤ `max_file_lines`, ≤ `max_params` parameters; beyond that split or pass a typed object. [FUNC FILE PARAM]
 - S7 [auto] The declared architecture (`.ffcode/architecture.toml`: layers, names, allowed imports, conventions) is followed; a new unit imitates the `example` of its layer; `ff arch new NAME` lists the units a new entity needs. [ARCHNAME ARCHDEP]
+- S8 [auto] C/C++ headers are guarded and keep `using namespace` out. [GUARD USINGNS]
 
 ## 2. Data, config, state
 - D1 [judge] Configuration is explicit and validated at the edge (frozen dataclass, typed config object); passed as an argument, not read from globals or the environment deep in the code.
@@ -27,6 +28,7 @@ Rules of the code style, deduced from real projects (web backends and frontends,
 - E3 [judge] Validate at system boundaries (user input, external APIs, files); trust internal callers.
 - E4 [judge] Operations that change data in bulk or irreversibly have `--dry-run`, are idempotent or resumable, and say what they did. Distinct exit codes where scripts are chained.
 - E5 [auto] No secrets in code or in committed config; credentials from env/secret store. [SECRET]
+- E6 [auto] C/C++: no string function that cannot bound its destination (`strcpy`, `strcat`, `sprintf`, `gets`). [UNSAFE]
 
 ## 4. Comments and docs
 - C1 [judge] Comments say a non-obvious **why** or an assumption that would break the code, never *what*, never history. One line per function, a few per module.

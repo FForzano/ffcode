@@ -10,7 +10,7 @@ from pathlib import Path
 
 from common import DIRNAME, find_root
 
-LANGS = {"python", "php", "typescript", "javascript", "react", "terraform", "shell", "aws", "matlab", "html", "css"}
+LANGS = {"python", "php", "typescript", "javascript", "react", "terraform", "shell", "aws", "matlab", "html", "css", "c", "cpp", "arduino", "embedded"}
 STEPS = ["format_check", "lint", "typecheck", "test", "build", "coverage"]
 SCHEMA = {
     "project": {"name": str, "languages": list},
@@ -22,7 +22,7 @@ SCHEMA = {
     "mutation": {"critical": list, "command": str},
     "frontend": {"product": str, "design": str},
     "infer": {"min_files": int, "strict": float, "purity": float, "name_purity": float, "allow_share": float, "max_questions": int,
-              "suffixes": list, "exclude": list, "merge": list},
+              "suffixes": list, "exclude": list, "merge": list, "max_native_modules": int},
 }
 FLOW = {"depth": int, "ignore": list, "entrypoint": list, "effects": dict}
 WS_REPO = {"name": str, "self": bool, "role": str, "url": str, "branch": str, "local": str, "contracts": list, "depends_on": list}
