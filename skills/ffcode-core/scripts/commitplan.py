@@ -12,7 +12,7 @@ from pathlib import Path
 from common import DIRNAME, find_root, git
 from report import TEST, area
 
-LEAVE = re.compile(rf"(^|/)({DIRNAME}/(map\.md|cache|repos)|node_modules|__pycache__|\.venv|dist|build)(/|$)|\.(pyc|log|DS_Store)$|(^|/)\.env$")
+LEAVE = re.compile(rf"(^|/)({DIRNAME}/(map\.md|cache|repos)|node_modules|__pycache__|\.venv|\.pio|dist|build)(/|$)|\.(pyc|log|o|elf|hex|DS_Store)$|(^|/)\.env$")
 KIND = [("docs", r"\.(md|rst|txt)$|(^|/)docs/"), ("ci", r"(^|/)(\.github|\.gitlab-ci|Dockerfile|docker-compose|Makefile)"),
         ("build", r"(^|/)(package(-lock)?\.json|composer\.(json|lock)|pyproject\.toml|requirements.*\.txt|yarn\.lock|poetry\.lock)$"),
         ("feat/fix", r"migrat|\.sql$")]

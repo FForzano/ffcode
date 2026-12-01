@@ -23,13 +23,14 @@ import tomllib
 from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 
+import cfamily
 from common import DIRNAME, lang_of, load_config, tracked_files
 
 ANSWERS_FILE = "arch-answers.toml"
 SUFFIXES = ("Controller", "Service", "Repository", "Dto", "DTO", "Entity", "Resource", "Handler", "Mapper",
             "Transformer", "Factory", "Middleware", "Provider", "Policy", "Listener", "Job", "Component",
             "Store", "Serializer", "Validator", "Assembler", "Form", "Exception", "Helper")
-EXT = {"python", "php", "typescript", "javascript", "matlab", "shell"}
+EXT = {"python", "php", "typescript", "javascript", "matlab", "shell", *cfamily.LANGS}
 SKIP = re.compile(r"(^|/)(tests?|__tests__|vendor|node_modules|migrations?|dist|build|fixtures?|mocks?|docs?)/")
 DEFAULTS = {
     "min_files": 2,         # suffixed files a directory needs to be a layer
@@ -41,6 +42,7 @@ DEFAULTS = {
     "mode": "auto",         # auto: suffix layers, else packages | suffix | packages
     "root_share": 0.5,      # packages: descend into the one directory holding at least this share of the code
     "max_modules": 12,      # packages: loose modules of the root become layers up to this number
+    "max_native_modules": 60,   # same for C/C++, where a flat directory of header/source pairs is the usual shape
 }
 FRAMEWORKS = (("composer.json", "yiisoft/yii2", "yii2"), ("composer.json", "laravel/framework", "laravel"),
               ("package.json", '"next"', "next.js"), ("package.json", '"express"', "express"),
@@ -123,8 +125,8 @@ def pick_dirs(files: dict, o: dict) -> dict:
 _NOT_LAYER = {"__init__", "__main__", "index", "main", "conftest", "setup"}
 
 
-def pick_packages(files: dict, o: dict) -> tuple[dict, dict]:
-    """({path: layer}, {path: file}): the packages of the source root as layers, for code with no suffix pattern.
+def pick_packages(files: dict, o: dict, limit: int | None = None) -> tuple[dict, dict]:
+    """({path: layer}, {path: [files]}): the packages of the source root as layers, for code with no suffix pattern.
     The root is found by descending into the single directory that holds `root_share` of the files (src, then src/pkg);
     its subdirectories with `min_files` files and, up to `max_modules`, its loose modules are the layers, and so are the
     sibling directories passed on the way (scripts/ next to the package). A module's key is its path without the
@@ -144,10 +146,11 @@ def pick_packages(files: dict, o: dict) -> tuple[dict, dict]:
     for name, n in count.items():
         if n >= o["min_files"]: dirs["/".join(base + (name,))] = name
     loose = [p for p in under if len(p.parts) == len(base) + 1 and p.stem not in _NOT_LAYER]
-    if len(loose) <= o["max_modules"]:
-        for p in loose:
+    if len({p.stem for p in loose}) <= (limit or o["max_modules"]):
+        for p in sorted(loose):                              # a header and its source are one module
             key = "/".join(base + (p.stem,))
-            dirs[key], modules[key] = p.stem, str(p)
+            dirs[key] = p.stem
+            modules.setdefault(key, []).append(str(p))
     for _ in range(2):                                      # monorepo: apps/ and packages/ only hold packages, the packages are the layers
         for d in list(dirs):
             if d in modules: continue
@@ -160,7 +163,54 @@ def pick_packages(files: dict, o: dict) -> tuple[dict, dict]:
     names = Counter(dirs.values())
     for d in [d for d, name in dirs.items() if names[name] > 1]:     # two packages with one name: prefix the parent
         dirs[d] = "_".join(PurePosixPath(d).parts[-2:])
-    return (dirs, modules) if len(dirs) >= 2 else ({}, {})
+    return dirs, modules
+
+
+def _virtual(files: dict) -> dict:
+    """{path with the header placed beside its source: real path}: include/[project/]x.h pairs with src/x.cpp."""
+    sources = {str(PurePosixPath(f).with_suffix("")) for f in files if PurePosixPath(f).suffix not in cfamily.HEADERS}
+    out = {}
+    for f in files:
+        p = PurePosixPath(f); virtual = f
+        if p.suffix in cfamily.HEADERS and "include" in p.parts:
+            i = p.parts.index("include"); head, tail = p.parts[:i] + ("src",), p.parts[i + 1:]
+            for rest in (tail, tail[1:]):
+                if rest and str(PurePosixPath(*head, *rest).with_suffix("")) in sources:
+                    virtual = str(PurePosixPath(*head, *rest)); break
+        out[virtual] = f
+    return out
+
+
+def native_packages(files: dict, o: dict) -> tuple[dict, dict]:
+    """pick_packages for C/C++: pairs split over include/ and src/ share one layer, listed with their real paths."""
+    real = _virtual(files)
+    dirs, modules = pick_packages(dict.fromkeys(real), o, o["max_native_modules"])
+    out_dirs, out_modules = {}, {}
+    for key, name in dirs.items():
+        if key in modules:
+            for v in modules[key]:
+                k = str(PurePosixPath(real[v]).with_suffix(""))
+                out_dirs[k] = name; out_modules.setdefault(k, []).append(real[v])
+        else:
+            for v, f in real.items():
+                if v.startswith(key + "/"):
+                    depth = len(PurePosixPath(key).parts)
+                    out_dirs["/".join(PurePosixPath(f).parts[:depth])] = name
+    return out_dirs, out_modules
+
+
+def all_packages(files: dict, o: dict) -> tuple[dict, dict]:
+    """Packages of C/C++ and of everything else are looked for separately, so a firmware does not hide the client beside it."""
+    native = {f: s for f, s in files.items() if cfamily.is_c(f)}
+    rest = {f: s for f, s in files.items() if f not in native}
+    groups = [g for g in (pick_packages(rest, o) if rest else None, native_packages(native, o) if native else None) if g and g[0]]
+    if len(groups) == 2:                                      # the same layer name on both sides: prefix the parent directory
+        shared = set(groups[0][0].values()) & set(groups[1][0].values())
+        for dirs, _ in groups:
+            dirs.update({d: "_".join(PurePosixPath(d).parts[-2:]) for d, name in dirs.items() if name in shared})
+    dirs = {d: name for g in groups for d, name in g[0].items()}
+    modules = {d: fs for g in groups for d, fs in g[1].items()}
+    return (dirs, modules) if len(set(dirs.values())) >= 2 else ({}, {})
 
 
 def _target(imp: str, src: str, dirs: dict) -> str | None:
@@ -169,9 +219,9 @@ def _target(imp: str, src: str, dirs: dict) -> str | None:
     return arch.best_key(arch.ref_path(imp, src), dirs)
 
 
-def _imports(text: str):
+def _imports(root, file: str, text: str):
     import arch
-    for _, ref in arch.import_refs(text): yield ref
+    for _, ref in arch.refs_of(root, file, text): yield ref
 
 
 def _example(root, members, tgt_of):
@@ -209,9 +259,10 @@ def analyze(root, o: dict, answers: dict | None = None) -> dict | None:
         if lang_of(f) not in EXT or SKIP.search(s) or re.match(r"m?\d{6,}", PurePosixPath(s).stem): continue
         if any(rx.search(s) for rx in o["exclude"]): continue
         files[s] = suffix_of(PurePosixPath(s).stem, o)
-    dirs, modules = ({}, {}) if o["mode"] == "packages" else (pick_dirs(files, o), {})
+    suffixed = {f: s for f, s in files.items() if not cfamily.is_c(f)}          # suffix naming is not a C/C++ habit
+    dirs, modules = ({}, {}) if o["mode"] == "packages" else (pick_dirs(suffixed, o), {})
     packages = o["mode"] == "packages" or (not dirs and o["mode"] == "auto")
-    if packages: dirs, modules = pick_packages(files, o)
+    if packages: dirs, modules = all_packages(files, o)
     if not dirs: return None
     layer_of_dir = dict(dirs)
     for layer in sorted(set(dirs.values()) if not packages else ()):  # a layer the user asked to split by top-level directory
@@ -229,7 +280,7 @@ def analyze(root, o: dict, answers: dict | None = None) -> dict | None:
     def targets(f, text=None):
         if f not in cache:
             text = text if text is not None else (root / f).read_text(errors="replace")
-            cache[f] = [(_target(i, f, layer_of_dir), i) for i in _imports(text)]
+            cache[f] = [(_target(i, f, layer_of_dir), i) for i in _imports(root, f, text)]
         return [layer_of_dir.get(t) for t, _ in cache[f]]
 
     edges, witness = defaultdict(Counter), {}                 # layer -> other layer -> files using it; first file of each edge
@@ -255,7 +306,7 @@ def analyze(root, o: dict, answers: dict | None = None) -> dict | None:
                    (b in default_ok and answers.get(f"edge:{layer}>{b}") != "forbid")}
         pattern = False if packages else {"yes": True, "no": False}.get(answers.get(f"names:{layer}"), pure >= o["name_purity"])
         paths = sorted(d for d, l in layer_of_dir.items() if l == layer)
-        globs = [modules[d] if d in modules else d + "/**" for d in paths]
+        globs = [g for d in paths for g in (modules[d] if d in modules else [d + "/**"])]
         weak = sorted((b, witness[(layer, b)]) for b, n in row.items() if n == 1) if packages and len(fs) >= 4 else []   # in a layer of one to three files every edge is single-file
         layers.append({"name": layer, "paths": paths, "globs": globs, "n": len(fs), "pure": pure, "suffix": suffix, "pattern": pattern,
                        "mismatch": [f for f in fs if files[f] != base], "edges": row, "allowed": sorted(allowed), "weak": weak,

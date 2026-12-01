@@ -9,6 +9,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+import cfamily
 from common import DIRNAME, find_root, is_text, lang_of, load_config, tracked_files
 
 SYM = {
@@ -18,16 +19,21 @@ SYM = {
     "javascript": re.compile(r"^export\s+(?:default\s+)?(?:async\s+)?(class|function|const)\s+(\w+)"),
     "matlab": re.compile(r"^\s*(function|classdef)\s+(?:.*=\s*)?(\w+)"),
     "shell": re.compile(r"^(function\s+)?(\w+)\s*\(\)\s*\{|^(function)\s+(\w+)"),
+    **dict.fromkeys(cfamily.LANGS, re.compile(   # one line, for diffs (ff untested); whole files go through cfamily.symbols
+        r"^(?!\s*(?:else|return|if|for|while|switch)\b)\s*(?:[\w:<>,~]+[\s\*&]+)+(?:\w+::)*()(~?\w+)\s*\([^;]*\)\s*(?:const\s*)?\{")),
     "terraform": re.compile(r'^(resource|module|variable|output)\s+"([^"]+)"(?:\s+"([^"]+)")?'),
 }
 ENTRY = {"main.py", "__main__.py", "cli.py", "manage.py", "index.php", "yii", "index.ts", "index.tsx", "App.tsx",
-         "main.tf", "Dockerfile", "docker-compose.yml", "Makefile", "package.json", "pyproject.toml", "composer.json"}
+         "main.tf", "Dockerfile", "docker-compose.yml", "Makefile", "package.json", "pyproject.toml", "composer.json",
+         "platformio.ini", "CMakeLists.txt", "sketch.yaml"}
 
 
 def symbols(path: Path, lang: str):
     rx = SYM.get(lang)
     if not rx:
         return []
+    if lang in cfamily.LANGS:
+        return cfamily.symbols(path.read_text(errors="replace"))
     out = []
     for i, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
         m = rx.match(line)
@@ -47,7 +53,7 @@ def build(root: Path, max_symbols: int, max_lines: int = 400):
         n = sum(1 for _ in p.open(errors="replace"))
         top = "/".join(f.parts[:2]) if len(f.parts) > 2 else (f.parts[0] if len(f.parts) > 1 else ".")
         per_dir[top][0] += 1; per_dir[top][1] += n
-        if f.name in ENTRY: entries.append(str(f))
+        if f.name in ENTRY or (f.suffix == ".ino" and f.stem == f.parent.name): entries.append(str(f))
         lang = lang_of(f)
         if lang in SYM:
             s = symbols(p, lang)

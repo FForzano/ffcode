@@ -16,11 +16,12 @@ import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import cfamily
 from common import DIRNAME, find_root, lang_of, load_config, tracked_files
 
 SUFFIXES = "Controller|Service|Repository|Dto|DTO|Entity|Model|Resource|Request|Handler|Mapper|Transformer|Factory|Middleware|Provider|Policy|Event|Listener|Job|Command|Component|Hook|Store|Page|View|Schema|Serializer"
 STEM_RX = re.compile(rf"^(?:[A-Z][A-Za-z0-9]*?)({SUFFIXES})$|^[a-z0-9_]+_({SUFFIXES.lower()})$|^use[A-Z]\w+$|^(use)[A-Z]")
-EXT = {"python": ".py", "php": ".php", "typescript": ".ts", "javascript": ".js", "matlab": ".m", "shell": ".sh"}
+EXT = {"python": ".py", "php": ".php", "typescript": ".ts", "javascript": ".js", "matlab": ".m", "shell": ".sh", "c": ".c", "cpp": ".cpp"}
 _cache: dict = {}
 
 
@@ -33,7 +34,7 @@ def load(root: Path) -> dict | None:
 
 
 def prefix(glob: str) -> str:
-    return re.sub(r"\.(py|php|tsx?|jsx?|m|sh)$", "", re.split(r"[*?\[]", glob)[0].rstrip("/").lower())
+    return re.sub(r"\.(py|php|tsx?|jsx?|m|sh|c|h|cc|hh|cpp|hpp|cxx|hxx|ino)$", "", re.split(r"[*?\[]", glob)[0].rstrip("/").lower())
 
 
 def layer_of(arch: dict, path: str) -> dict | None:
@@ -53,6 +54,8 @@ def _variants(p: str) -> list[str]:
 
 def ref_path(imp: str, file: str) -> str:
     """Lower-case path a module reference points at: JS './x', Python '.x' (one dot = the file's package), 'a.b', 'A\\B', '@/x'."""
+    if cfamily.is_c(file):
+        return imp.lower()                      # already resolved to a project path by cfamily.includes
     if imp.startswith(("./", "../")) or imp in (".", ".."):
         n = os.path.normpath(os.path.join(os.path.dirname(file), imp))
     elif imp.startswith("."):
@@ -107,6 +110,11 @@ IMPORT = [re.compile(r"^\s*from\s+([\w.]+)\s+import\b", re.M), re.compile(r"^\s*
           re.compile(r"""(?:from|require\()\s*['"]([^'"]+)['"]"""), re.compile(r"^\s*use\s+([\w\\]+)", re.M)]
 
 
+def refs_of(root: Path, file: str, text: str):
+    """[(offset, ref)] of what a file depends on: #include for C and C++, imports otherwise."""
+    return cfamily.includes(root, file, text) if cfamily.is_c(file) else import_refs(text)
+
+
 def check(root: Path, f, lang: str):
     """[(line, id, message)] for one file."""
     arch = load(root)
@@ -119,7 +127,7 @@ def check(root: Path, f, lang: str):
     allowed = l.get("may_import")
     if allowed is not None:
         text = (root / f).read_text(errors="replace")
-        for pos, ref in import_refs(text):
+        for pos, ref in refs_of(root, path, text):
             t = layer_of_import(arch, ref, path)
             if t and t["name"] != l["name"] and t["name"] not in allowed:
                 out.append((text.count("\n", 0, pos) + 1, "ARCHDEP", f"layer '{l['name']}' imports '{t['name']}' ({ref}); allowed: {', '.join(allowed) or 'none'}"))

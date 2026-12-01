@@ -5,7 +5,7 @@ consistency), a per-project `.ffcode/` folder, and multi-repo support.
 
 | Skill | Purpose |
 |---|---|
-| `ffcode-core` | The shared core, also the repo map (`map`, `find`, `refs`) and decision records (`adr`): `references/checklist.md` (rules with ids, `[auto]`/`[judge]`), `principles.md`, `lang/` (Python, PHP, TS/React, shell/AWS, MATLAB, HTML/CSS), `scripts/ffcode.py` (CLI: `init map find lint check commitmsg workspace`), `templates/`, `tests/run.sh`. Edit the style here only. |
+| `ffcode-core` | The shared core, also the repo map (`map`, `find`, `refs`) and decision records (`adr`): `references/checklist.md` (rules with ids, `[auto]`/`[judge]`), `principles.md`, `lang/` (Python, PHP, TS/React, shell/AWS, MATLAB, HTML/CSS, C/C++, embedded), `scripts/ffcode.py` (CLI: `init map find lint check commitmsg workspace`), `templates/`, `tests/run.sh`. Edit the style here only. |
 | `ffcode-init` | Adopt a repo: detect stack/commands, create `.ffcode/`, migrate CLAUDE.md into `.ffcode/context.md` (CLAUDE.md becomes `@` imports), generate the first map. |
 | `ffcode-write` | Implement/fix/refactor in the style: orient from `.ffcode/`, reuse, test, small steps, `check`. Loads `references/refactor.md` for restructuring and `tests.md` (diff coverage, `failwithout`, optional mutation on critical areas) for tests. UI is detected from the files touched and loads `references/ui*.md`: a machine-readable design contract (`.ffcode/design.toml`) generates the tokens (`ui sync`), is enforced by `uilint` (`OFFCOLOR/SIZE/SPACE/RADIUS`, a11y/motion/i18n leads) and checked (`ui palette`); `ui context` is a ~40-line digest; `ui components`/`ui new` for reuse and scaffolding. |
 | `ffcode-check` | Mechanical pass/fail: configured format/lint/typecheck/test/build + ffcode lint, compressed output. No edits. |
@@ -40,6 +40,9 @@ Without the hooks, `ffcode-core` tells Claude to run `ff update-check` itself. `
 
 ### Aligning existing projects
 Automatic: the first `ff` command in an older project (or the SessionStart hook) runs the upgrade by itself (no git hooks), prints one line and leaves the new files uncommitted; `FFCODE_NO_AUTO_UPGRADE=1` turns it off. Manually, `ff upgrade` (`--dry-run` first; `--all ~/dev` for every project under a folder) adds the files and `.gitignore` lines introduced since the project was initialized, refreshes map and indexes, installs the map git hooks, validates and records `.ffcode/version`. It never overwrites content. `ff orient` and the SessionStart hook warn when a project is behind.
+
+### C, C++ and Arduino
+No compiler is needed for the ffcode side: `map`/`find` index functions, types and macros; lint applies the size, TODO, commented-code and empty-catch rules plus `GUARD`, `USINGNS`, `UNSAFE`; `ff arch infer` follows the local `#include` lines, treats header and source (also split over `include/` and `src/`) as one module and reports cycles; `ff init` detects Arduino sketches, PlatformIO, ESP-IDF, CMake and `.clang-format`, and `package.json` files below the root. The parsing is a heuristic (macro-generated definitions are missed) and `ff flow` does not cover C/C++. Compiler warnings, formatting and static analysis stay with the project's own tools in `[commands]`; `lang/c-cpp.md` and `embedded.md` hold the judgment rules (C++ Core Guidelines ids).
 
 ### Token budget
 `ff budget` shows description / SKILL.md / reference sizes; `ff budget --check` (run by the tests) fails when a limit in `skills/ffcode-core/budget.toml` is exceeded.

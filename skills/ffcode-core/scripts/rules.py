@@ -11,7 +11,7 @@ from common import find_root, load_config
 from policy import load_rules
 
 ALIAS = {"typescript": "typescript-react", "javascript": "typescript-react", "react": "typescript-react", "terraform": "shell-aws", "shell": "shell-aws",
-         "aws": "shell-aws", "html": "html-css", "css": "html-css"}
+         "aws": "shell-aws", "html": "html-css", "css": "html-css", "c": "c-cpp", "cpp": "c-cpp", "arduino": "embedded"}
 REF = Path(__file__).resolve().parent.parent / "references"
 RULE = re.compile(r"^- ([A-Z]\d+) \[(auto|judge)\]")
 
@@ -51,8 +51,9 @@ def main():
             print(f"- {k}: " + "; ".join(x for x in (how, v.get("note", ""), v.get("reason", ""), "adr " + v["adr"] if v.get("adr") else "") if x))
     if want: return 0
     langs = a.lang.split(",") if a.lang else load_config(root).get("project", {}).get("languages", [])
-    for lang in langs:
-        lang = lang.strip().lower(); f = REF / "lang" / f"{ALIAS.get(lang, lang)}.md"
+    notes = dict.fromkeys(ALIAS.get(l.strip().lower(), l.strip().lower()) for l in langs)      # c and cpp share one file
+    for name in notes:
+        f = REF / "lang" / f"{name}.md"
         if f.is_file(): print(f"\n# lang/{f.name}\n{f.read_text().strip()}")
     print("\n[auto] rules: run `ff check --changed`; project deviations: .ffcode/rules.toml and style.md (they win).")
     return 0

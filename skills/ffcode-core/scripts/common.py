@@ -96,7 +96,8 @@ LANG_BY_EXT = {
     ".py": "python", ".php": "php", ".ts": "typescript", ".tsx": "typescript", ".js": "javascript",
     ".jsx": "javascript", ".m": "matlab", ".html": "html", ".css": "css", ".scss": "css",
     ".sh": "shell", ".tf": "terraform", ".sql": "sql", ".yml": "yaml", ".yaml": "yaml",
-    ".java": "java", ".go": "go", ".rs": "rust", ".c": "c", ".cpp": "cpp", ".h": "c",
+    ".java": "java", ".go": "go", ".rs": "rust", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp",
+    ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".ino": "cpp",
 }
 
 

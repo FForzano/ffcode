@@ -94,7 +94,7 @@ def main():
             owner = next((nm for i, _, nm in reversed(syms) if i <= n), "(top level)"); grp[owner].append(n)
         print(f"{f}")
         for o, ns in grp.items(): print(f"  {o}: {len(ns)} line(s) not run: {_ranges(ns)}")
-    nocov = [f for f in added if f not in cov and not ignore.search(f) and lang_of(f) in ("python", "php", "typescript", "javascript")]
+    nocov = [f for f in added if f not in cov and not ignore.search(f) and lang_of(f) in ("python", "php", "typescript", "javascript", "c", "cpp")]
     if nocov: print(f"not in the report (never loaded by a test?): {', '.join(nocov[:8])}")
     pct = 100.0 if not tot else 100.0 * hit / tot
     print(f"diff coverage: {pct:.0f}% ({hit}/{tot} added executable lines) vs {base}")
